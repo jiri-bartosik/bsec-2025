@@ -1,2 +1,6 @@
-psycopg2-binary
-shapely
+psycopg2-binary~=2.9.13
+python-dotenv~=1.2.4
+shapely~=2.2.0
+pandas~=3.1.2
+openpyxl~=3.1.5
+numpy~=2.5.5

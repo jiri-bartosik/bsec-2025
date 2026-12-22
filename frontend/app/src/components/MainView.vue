@@ -1,92 +1,100 @@
 <script setup>
-import { ref } from "vue";
+import { ref, useTemplateRef } from "vue";
+import DayPicker from "./DayPicker.vue";
 import MapView from "./MapView.vue";
-import PlaceView from "./PlaceView.vue";
+import PlaceCard from "./PlaceCard.vue";
+import { MAPY_API_KEY } from "../config.js";
+import { HEAT_COLORS } from "../heat.js";
 
-const showFilter = ref(false);
-const showPlaceView = ref(false);
-const focusedPlace = ref({"lat": 0, "lng": 0});
-const mapViewRef = ref(null);
-const isLoading = ref(true);
+const BASE_MAPS = [
+    { id: "basic", label: "Základní" },
+    { id: "aerial", label: "Letecká" },
+];
 
-const toggleFilterVisibility = () => {
-    if (!showPlaceView.value) {
-        showFilter.value = !showFilter.value;
-    }
-};
+const mapView = useTemplateRef("mapView");
+const baseMap = ref("basic");
+const day = ref(null);
+const place = ref(null);
+const mapState = ref("loading"); // loading | ready | failed | unsupported
 
-const togglePlaceViewVisibility = () => {
-    showPlaceView.value = !showPlaceView.value;
-};
+const heatStops = HEAT_COLORS.map(([density, color]) => `${color} ${density * 100}%`);
+const legendGradient = `linear-gradient(to right, ${heatStops.join(", ")})`;
 
-const handleMapClicked = (event) => {
-    console.log("Map clicked at: ", event.lngLat);
-    focusedPlace.value = event.lngLat;
-    showPlaceView.value = true;
-};
-
-const switchToBasicMap = () => {
-    mapViewRef.value.switchMapSource('basic');
-};
-
-const switchToAerialMap = () => {
-    mapViewRef.value.switchMapSource('aerial');
+const closePlace = () => {
+    place.value = null;
+    mapView.value.focus();
 };
 </script>
 
 <template>
-    <div class="relative w-screen h-screen">
-        <!-- The Map MUST be before UI elements so it renders below -->
-        <MapView ref="mapViewRef" @MapClicked="handleMapClicked" @mapDataLoaded="isLoading = false" @mapDataLoading="isLoading = true"/>
+    <main class="relative w-full h-dvh overflow-hidden">
+        <!-- The map MUST be before UI elements so it renders below -->
+        <MapView
+            ref="mapView"
+            v-model:state="mapState"
+            :base-map="baseMap"
+            :day-factor="day?.factor ?? 1"
+            :selected-id="place?.clusterId ?? null"
+            @place-selected="place = $event"
+        />
 
-        <!-- Floating Pill Navbar with 90% width -->
+        <!-- Left column on wide screens; a header and a bottom sheet on phones -->
         <div
-                class="absolute top-4 left-1/2 transform -translate-x-1/2 bg-base-100 shadow-lg backdrop-blur-md bg-opacity-80 w-95/100 max-w-3xl px-4 py-4 rounded-full flex items-center justify-between z-10"
+            class="absolute z-10 inset-x-2 top-2 sm:right-auto sm:left-4 sm:top-4 sm:bottom-14 sm:w-96 flex flex-col gap-3 pointer-events-none *:pointer-events-auto"
         >
-            <!-- Left Dropdown Button -->
-            <div class="dropdown">
-                <div tabindex="0" role="button" class="btn btn-ghost btn-circle" onclick="my_modal_3.showModal()">
-                    <svg width="64px" height="64px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round" stroke="#CCCCCC" stroke-width="0.048"></g><g id="SVGRepo_iconCarrier"> <g id="Edit / Layer"> <path id="Vector" d="M21 14L12 20L3 14M21 10L12 16L3 10L12 4L21 10Z" stroke="#000000" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path> </g> </g></svg>                </div>
-                <ul tabindex="0" class="menu menu-sm dropdown-content bg-base-100 rounded-box z-[1] mt-3 w-52 p-2 shadow">
-                    <li @click="switchToBasicMap"><a>Základní mapa</a></li>
-                    <li @click="switchToAerialMap"><a>Satelitní mapa</a></li>
-                </ul>
+            <header class="bg-base-100 shadow-lg rounded-box p-3 sm:p-4 shrink-0">
+                <h1 class="text-lg sm:text-xl font-semibold mb-2">Riziková místa v Brně</h1>
+                <DayPicker v-model:day="day" />
+            </header>
+
+            <div v-if="mapState === 'unsupported'" role="alert" class="alert alert-error">
+                Mapu se nepodařilo zobrazit. Zkontrolujte, zda má prohlížeč zapnutou podporu WebGL.
+            </div>
+            <div v-else-if="mapState === 'failed'" role="alert" class="alert alert-error">
+                Data o nehodách se nepodařilo načíst.
+                <button type="button" class="btn btn-sm" @click="mapView.fetchData()">Zkusit znovu</button>
+            </div>
+            <div role="status" :class="mapState === 'loading' ? 'self-start' : 'sr-only'">
+                <span
+                    v-if="mapState === 'loading'"
+                    class="bg-base-100 shadow rounded-full px-3 py-1 text-sm flex items-center gap-2"
+                >
+                    <span class="loading loading-spinner loading-xs" aria-hidden="true"></span> Načítám mapu rizik…
+                </span>
+                <template v-else-if="mapState === 'ready'">Mapa rizik je načtená</template>
             </div>
 
-            <!-- Title -->
-            <div class="flex-1 text-center text-xl font-semibold">Riziková místa v Brně a okolí</div>
-
-            <!-- Right Filter Button -->
-            <div>
-                <span class="loading loading-ring loading-lg mr-1" v-if="isLoading"></span>
-                <div v-else>
-                    <svg width="36px" height="36px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> <path d="M8.5 12.5L10.5 14.5L15.5 9.5" stroke="#1C274C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path> <path d="M7 3.33782C8.47087 2.48697 10.1786 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 10.1786 2.48697 8.47087 3.33782 7" stroke="#1C274C" stroke-width="1.2" stroke-linecap="round"></path> </g></svg>
-                </div>
-            </div>
+            <PlaceCard
+                v-if="place"
+                class="max-sm:fixed max-sm:inset-x-2 max-sm:bottom-12 max-sm:max-h-[42dvh] sm:min-h-0"
+                :place="place"
+                :day="day"
+                @close="closePlace"
+            />
         </div>
 
-        <!-- Floating Filter UI -->
-        <div v-show="showFilter"
-             class="absolute right-4 top-30 bg-base-100 w-96 rounded-lg shadow-lg p-4">
-            <h2 class="card-title">Filtrovat data</h2>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Povětrnostní podmínky</legend>
-                <input type="text" class="input" placeholder=""/>
+        <!-- Legend, left of the zoom buttons and above the attribution -->
+        <div
+            v-if="mapState !== 'unsupported'"
+            class="absolute z-5 bottom-12 sm:bottom-9 right-13 w-44 sm:w-64 bg-base-100 rounded-box shadow p-3 text-xs"
+            :class="{ 'max-sm:hidden': place }"
+        >
+            <div class="font-semibold">Nehody se zraněním</div>
+            <div class="h-3 rounded mt-1" :style="{ background: legendGradient }"></div>
+            <div class="flex justify-between mt-0.5"><span>méně</span><span>více</span></div>
+            <details class="mt-1">
+                <summary class="cursor-pointer">Co mapa ukazuje</summary>
+                <p class="mt-1">
+                    Kde se od roku 2010 hromadí nehody, při kterých se někdo zranil nebo zemřel. Rušné silnice vystupují
+                    i proto, že po nich jezdí víc aut. Datum mění celkovou úroveň, ne to, která místa jsou riziková.
+                </p>
+            </details>
+            <fieldset v-if="MAPY_API_KEY" class="mt-2 flex flex-wrap gap-x-3">
+                <legend class="sr-only">Podkladová mapa</legend>
+                <label v-for="{ id, label } in BASE_MAPS" :key="id" class="flex items-center gap-1">
+                    <input v-model="baseMap" type="radio" name="base-map" class="radio radio-xs" :value="id" /> {{ label }}
+                </label>
             </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Řidič</legend>
-                <input type="text" class="input" placeholder=""/>
-            </fieldset>
-            <div class="card-actions justify-end">
-                <button class="btn btn-ghost" @click="toggleFilterVisibility">Zrušit filtr</button>
-                <button class="btn btn-primary">Filtrovat</button>
-            </div>
         </div>
-
-        <div v-show="showPlaceView" class="fixed inset-0 backdrop-blur-md bg-opacity-30 z-20 w-screen h-screen"></div>
-
-        <!-- Details Modal -->
-        <PlaceView v-if="showPlaceView" @close="togglePlaceViewVisibility" class="z-30 shadow-lg" :place="focusedPlace"/>
-
-    </div>
+    </main>
 </template>

@@ -1,0 +1,8 @@
+# Shared lint/format settings; api/ has its own (stricter) config in api/pyproject.toml.
+line-length = 120
+target-version = "py312"
+src = ["db", "analysis"]
+extend-exclude = ["*.ipynb"]
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP"]

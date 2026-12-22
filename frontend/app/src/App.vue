@@ -1,10 +1,7 @@
 <script setup>
+import MainView from "./components/MainView.vue";
 </script>
 
 <template>
-    <router-view />
+    <MainView />
 </template>
-
-<style scoped>
-
-</style>

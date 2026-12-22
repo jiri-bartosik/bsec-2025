@@ -1,0 +1,4 @@
+# Tests and linting for the whole repository, on top of the requirements.txt of each part
+pytest~=9.2.0
+httpx~=0.29.0
+ruff==0.17.8

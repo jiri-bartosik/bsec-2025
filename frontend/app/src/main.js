@@ -1,8 +1,6 @@
-import { createApp } from 'vue'
-import './style.css'
-import App from './App.vue'
-import router from "./router"; // Import the router
+import { createApp } from "vue";
+import "maplibre-gl/dist/maplibre-gl.css";
+import "./style.css";
+import App from "./App.vue";
 
-const app = createApp(App);
-app.use(router); // Register Vue Router
-app.mount("#app");
+createApp(App).mount("#app");

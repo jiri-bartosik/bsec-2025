@@ -1,38 +1,60 @@
-import importlib
+import logging
 import os
+import tomllib
+from pathlib import Path
+from typing import Annotated
 
-import toml
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, ProgrammingError, TimeoutError
+from sqlalchemy.orm import Session
 
-from app.services.middleware import OptionsMiddleware
+from app.database import get_db
+from app.routers import clusters, day, heatmap
 
-app = FastAPI()
+logger = logging.getLogger("uvicorn.error")
 
-directory = "app/routers"
-for filename in os.listdir(directory):
-    f = os.path.join(directory, filename)
-    if os.path.isfile(f) and f.endswith(".py") and "__init__" not in f:
-        module_name = filename[:-3]  # remove .py from filename
-        module = importlib.import_module(directory.replace("/", ".") + "." + module_name, package=None)
-        app.include_router(module.router)
+with open(Path(__file__).resolve().parent / "pyproject.toml", "rb") as file:
+    VERSION = tomllib.load(file)["project"]["version"]
 
+DESCRIPTION = (
+    "Where road accidents in Brno concentrate, what to look out for there, and how a day compares with the average."
+)
+# The built frontend; the default is where the Docker image has it
+STATIC_DIR = Path(os.getenv("STATIC_DIR") or Path(__file__).resolve().parent / "static")
 
-app.add_middleware(BaseHTTPMiddleware, dispatch=OptionsMiddleware())
+app = FastAPI(title="Risk locations in Brno (BSEC 2025)", description=DESCRIPTION, version=VERSION)
 
+app.add_middleware(GZipMiddleware, compresslevel=5)  # the default 9 is slower for hardly any gain
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=[origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")],
+    allow_methods=["GET"],
     allow_headers=["*"],
 )
 
+for router in (heatmap.router, clusters.router, day.router):
+    app.include_router(router)
 
-@app.get("/")
-def read_root():
-    config = {}
-    with open("pyproject.toml", "r") as f:
-        config = toml.load(f)
-    return {"version": config["project"]["version"]}
+
+@app.exception_handler(OperationalError)  # database down, or the statement timed out
+@app.exception_handler(ProgrammingError)  # tables missing or from an older db/load.py
+@app.exception_handler(TimeoutError)  # no free connection in the pool
+def database_unavailable(request: Request, error: Exception) -> JSONResponse:
+    logger.error("%s failed: %s", request.url.path, error)
+    return JSONResponse({"detail": "The database is unavailable or not loaded yet."}, status_code=503)
+
+
+@app.get("/health")
+def read_health(db: Annotated[Session, Depends(get_db)]):
+    """200 when the database answers, 503 otherwise."""
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
+
+
+if STATIC_DIR.is_dir():  # last, so that it does not hide the API; in development Vite serves the frontend
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True))

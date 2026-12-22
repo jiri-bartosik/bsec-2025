@@ -1,52 +1,53 @@
+"""Load the CHMI daily weather workbook (station Brno-Tuřany) into the ``weather`` table."""
+
 import pandas as pd
+from psycopg2.extras import execute_values
+
+SKIPPED_SHEETS = {"geografie stanice"}
 
 
-def read_xlsx(file_path: str):
-    xl_file = pd.ExcelFile(file_path)
+def column_name(sheet_name: str) -> str:
+    """'teplota průměrná' -> 'teplota_průměrná'."""
+    return sheet_name.strip().lower().replace(" ", "_")
 
-    return {sheet_name: xl_file.parse(sheet_name) for sheet_name in xl_file.sheet_names}
+
+def read_sheet(df: pd.DataFrame, column: str) -> pd.Series:
+    """Turn a year x month x day grid into a daily series indexed by date."""
+    df = df.iloc[4:, :33]  # the first four rows hold the title, station and column header
+    df.columns = ["year", "month"] + [str(day) for day in range(1, 32)]
+    df = df.dropna(subset=["year", "month"])
+    df = df.melt(id_vars=["year", "month"], var_name="day", value_name=column).dropna(subset=[column])
+    df["datum"] = pd.to_datetime(df[["year", "month", "day"]].astype(int), errors="coerce")
+    return df.dropna(subset=["datum"]).set_index("datum")[column].astype(float)
 
 
-def insert_weather_data(conn, data: dict[str, pd.DataFrame]):
-    """Inserts data into the database."""
-    values: dict[tuple, dict[str, float]] = {}
-    create_table_query = """
-        CREATE TABLE IF NOT EXISTS weather (
-            datum DATE PRIMARY KEY,
-            """
-    for sheet_name, df in data.items():
-        if sheet_name == "geografie stanice":
-            continue
-        # Delete first row
-        df = df.iloc[3:]
-        table_name = sheet_name.replace(" ", "_").lower()
-        create_table_query += f"{table_name} FLOAT,\n"
-        days = df.columns
-        rows = df.values
-        for i, value in enumerate(rows):
-            year = int(value[0])
-            month = int(value[1])
-            for j, val in enumerate(value[2:]):
-                day = days[j + 1].split(": ")[1]
-                if val == "" or str(val).lower() == "nan":
-                    continue
-                if (year, month, day) in values:
-                    values[(year, month, day)][table_name] = float(val)
-                else:
-                    values[(year, month, day)] = {table_name: float(val)}
-    create_table_query = create_table_query[:-2] + ");"
+def read_xlsx(file_path) -> pd.DataFrame:
+    xlsx = pd.ExcelFile(file_path)
+    series = [
+        read_sheet(pd.read_excel(xlsx, sheet_name=sheet, header=None), column_name(sheet))
+        for sheet in xlsx.sheet_names
+        if sheet.strip() not in SKIPPED_SHEETS
+    ]
+    return pd.concat(series, axis=1, sort=True)
+
+
+def insert_weather_data(conn, data: pd.DataFrame) -> None:
+    """Replace the weather table with the given daily values."""
+    if data.empty:
+        raise ValueError("The workbook has no daily values; the weather table was left unchanged.")
+    columns = list(data.columns)
+    column_definitions = ",\n".join(f'"{column}" DOUBLE PRECISION' for column in columns)
+    rows = [
+        (day.date(), *(None if pd.isna(value) else float(value) for value in values))
+        for day, values in zip(data.index, data.itertuples(index=False), strict=True)
+    ]
+    quoted = ", ".join(f'"{column}"' for column in columns)
     with conn.cursor() as cur:
-        cur.execute(create_table_query)
-    # Create table with columns
-    for (year, month, day), val_with_table_name in values.items():
-        # Parse a date from year month and day so i can insert it into the database
-        insert_values = [f"{year}-{month}-{day}"]
-        for table_name, val in val_with_table_name.items():
-            insert_values.append(val)
-        with conn.cursor() as cur:
-            cur.execute(
-                f"INSERT INTO weather VALUES ({', '.join(['%s' for _ in range(len(insert_values))])});",
-                insert_values,
-            )
+        cur.execute("DROP TABLE IF EXISTS weather")
+        cur.execute(f"CREATE TABLE weather (datum DATE PRIMARY KEY, {column_definitions})")
+        execute_values(cur, f"INSERT INTO weather (datum, {quoted}) VALUES %s", rows, page_size=1000)
+        cur.execute("ANALYZE weather")
+        cur.execute("SELECT COUNT(*) FROM weather")
+        (count,) = cur.fetchone()
     conn.commit()
-    print("Data inserted successfully.")
+    print(f"weather now has {count} days.")

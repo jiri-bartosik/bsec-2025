@@ -1,0 +1,11 @@
+# Only what the Dockerfile copies
+*
+!api/requirements.txt
+!api/pyproject.toml
+!api/main.py
+!api/app
+!frontend/app
+**/__pycache__
+**/node_modules
+**/dist
+**/.env

@@ -1,30 +1,17 @@
+# The service is run from this folder, not installed; dependencies are in requirements.txt.
 [project]
 name = "bsec-2025-api"
 version = "0.0.1"
-description = "BSEC Analyze.it API"
-authors = [
-    {name = "Martin Kmeť", email = "martin.kmet@email.cz"},
-    ]
-
-maintainers = [
-    {name = "Martin Kmeť", email = "martin.kmet@email.cz"},
-]
-
+description = "Serves the risk locations (accident clusters) detected in Brno road accident data"
+authors = [{ name = "Martin Kmeť" }]
 readme = "README.md"
 requires-python = ">=3.12"
 
-dynamic = ["dependencies"]
-
-[tool.setuptools.dynamic]
-dependencies = {file = ["requirements.txt"]}
-
 [project.urls]
-Repository = "https://github.com/jiri-bartosik01/bsec-2025"
-
+Repository = "https://github.com/jiri-bartosik/bsec-2025"
 
 [tool.ruff]
 line-length = 120
-fix = true
 indent-width = 4
 target-version = "py312"
 exclude = ["doc"]
@@ -36,8 +23,9 @@ select = ["E4", "E7", "E9", "F", "B", "Q", "E", "W", "I", "FAST", "PL", "TID", "
 fixable = ["ALL"]
 unfixable = []
 
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["PLR2004"]
 
-exclude = ["doc"]
 
 [tool.ruff.format]
 docstring-code-format = true

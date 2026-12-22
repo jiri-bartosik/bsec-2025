@@ -1,0 +1,4 @@
+*.gz binary
+*.xlsx binary
+*.pdf binary
+*.ipynb linguist-documentation
